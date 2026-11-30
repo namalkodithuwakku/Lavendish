@@ -104,6 +104,7 @@ function parseMonthBlock_(values, display, start, end, month) {
     dateColumns = {};
   }
   if (dateRow < 0) throw new Error("Date columns were not identified");
+  dateColumns = completeSequentialDateColumns_(values, display, dateRow, month, dateColumns);
 
   var totalRow = -1, functionsRows = [], allotmentRows = [], availabilityRows = [], cottageRow = -1;
   for (var i = dateRow + 1; i < end; i++) {
@@ -253,7 +254,33 @@ function rowContains_(row, text) { var target=normalize_(text); return row.some(
 function isMonthHeaderRow_(raw, shown) { for(var i=0;i<raw.length;i++) if(monthNumber_(raw[i],shown[i])>0) return true; return false; }
 function firstLabel_(row) { for (var c=0;c<row.length;c++) if (String(row[c]).trim()) return String(row[c]).trim(); return ""; }
 function numeric_(v) { var n=Number(v); return isFinite(n)?n:0; }
-function toDayNumber_(raw, shown) { if (typeof raw === "number" && raw>=1 && raw<=31) return Math.floor(raw); var n=Number(String(shown).trim()); return isFinite(n)?Math.floor(n):0; }
+function toDayNumber_(raw, shown) {
+  // A day column may be blank in the displayed header even when the source
+  // row retains its numeric value; conversely, a wholly blank day header must
+  // not be interpreted as day 0.
+  var n = typeof raw === "number" ? raw : Number(String(shown).trim());
+  return isFinite(n) && n >= 1 && n <= 31 && Math.floor(n) === n ? n : 0;
+}
+function completeSequentialDateColumns_(values, display, dateRow, month, dateColumns) {
+  // Some historical sheets contain one accidentally blank/whitespace-only day
+  // header. Restore that column only when both immediate neighbours prove the
+  // exact consecutive day; never synthesize an entire missing date range.
+  var daysInMonth = new Date(2026, month, 0).getDate();
+  var entries = Object.keys(dateColumns).map(function(day) { return { day:Number(day), column:dateColumns[day] }; });
+  entries.sort(function(a,b){ return a.column-b.column; });
+  for (var k=0;k<entries.length-1;k++) {
+    var left=entries[k],right=entries[k+1];
+    if (right.column-left.column!==2 || right.day-left.day!==2) continue;
+    var missingDay=left.day+1,missingColumn=left.column+1;
+    if (missingDay>daysInMonth || dateColumns[missingDay]!==undefined) continue;
+    var raw=values[dateRow][missingColumn],shown=display[dateRow][missingColumn];
+    if ((raw===null||raw===undefined||String(raw).trim()==="") &&
+        (shown===null||shown===undefined||String(shown).trim()==="")) {
+      dateColumns[missingDay]=missingColumn;
+    }
+  }
+  return dateColumns;
+}
 function sumDateColumns_(row, cols) { return Object.keys(cols).reduce(function(sum,d){ return sum + numeric_(row[cols[d]]); },0); }
 function sumRows_(values, rows, cols) { return rows.reduce(function(sum,r){ return sum + sumDateColumns_(values[r],cols); },0); }
 function dateSeries_(row, cols) { return Object.keys(cols).map(function(d){ return {day:Number(d),rooms:numeric_(row[cols[d]])}; }); }
