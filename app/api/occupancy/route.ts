@@ -114,9 +114,13 @@ function snapshotPayload(rows: SnapshotRow[], profile: Profile, year: number, mo
   const fresh = complete && Number.isFinite(oldestCheck) && Date.now() - oldestCheck <= CACHE_MAX_AGE_MS;
   const sourceUpdated = sorted.find((row) => row.source_updated_at)?.source_updated_at ?? "";
   const sectionMeta = new Map<string, { key: string; name: string; totalRooms: number }>();
-  for (const row of sorted)
-    for (const section of Array.isArray(row.section_breakdown) ? row.section_breakdown : [])
-      sectionMeta.set(section.key, { key: section.key, name: section.name, totalRooms: Number(section.totalRooms || 0) });
+  if (profile.hotel_code !== "LWS") {
+    for (const row of sorted) {
+      for (const section of Array.isArray(row.section_breakdown) ? row.section_breakdown : []) {
+        sectionMeta.set(section.key, { key: section.key, name: section.name, totalRooms: Number(section.totalRooms || 0) });
+      }
+    }
+  }
   const sections = [...sectionMeta.values()].map((meta) => {
     const sectionSourceTotals = new Map<string, number>();
     const days = sorted.map((row) => {
@@ -204,7 +208,7 @@ async function readSheet(profile: Profile, year: number, month: number, timeout:
   if (totalRooms <= 0) throw new Error("Total Rooms is missing");
   if (Array.from({ length: days }, (_, index) => index + 1).some((day) => !byDay.has(day)))
     throw new Error("Sheet response is incomplete; last good data was preserved");
-  return sheet;
+  return profile.hotel_code === "LWS" ? { ...sheet, sections: [] } : sheet;
 }
 
 async function saveSnapshots(
