@@ -118,7 +118,10 @@ export default function Home() {
     liveHotel && cache.current.get(cacheKey) === liveHotel,
   );
   const combinedHotel = hasLive && liveHotel ? liveHotel : emptyHotel;
-  const activeSection = combinedHotel.sections?.find((section) => section.key === occupancySection);
+  const showInventorySections = combinedHotel.code === "LWW" && combinedHotel.sections?.length === 2;
+  const activeSection = showInventorySections
+    ? combinedHotel.sections?.find((section) => section.key === occupancySection)
+    : undefined;
   const hotel: HotelData = activeSection
     ? {
         ...combinedHotel,
@@ -546,7 +549,7 @@ export default function Home() {
             )}
           </div>
         </section>
-        {(combinedHotel.code === "LWS" || combinedHotel.code === "LWW") && combinedHotel.sections?.length === 2 && (
+        {showInventorySections && combinedHotel.sections && (
           <section className="occupancy-section-switch" aria-label={`${combinedHotel.name} occupancy section`}>
             <div>
               <span>{combinedHotel.code === "LWW" ? "WILD WILPATTU INVENTORY" : "WILD SAFARI INVENTORY"}</span>
