@@ -92,9 +92,9 @@ function dailySourceRooms(sheet: SheetData, day: number) {
     .filter((entry) => entry.name && entry.rooms > 0);
 }
 
-// The December 2026 LWS sheet lists 44 rooms for the entire property.
+// The December 2026 and 2027 LWS calendars list 44 rooms for the entire property.
 function usesCombinedLwsSheet(profile: Profile, year: number, month: number) {
-  return profile.hotel_code === "LWS" && year === 2026 && month === 12;
+  return profile.hotel_code === "LWS" && (year === 2027 || (year === 2026 && month === 12));
 }
 
 function lwsBookingSources(rooms: SourceRoom[]) {
