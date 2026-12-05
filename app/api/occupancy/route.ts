@@ -92,11 +92,22 @@ function dailySourceRooms(sheet: SheetData, day: number) {
     .filter((entry) => entry.name && entry.rooms > 0);
 }
 
+// The December 2026 LWS sheet lists 44 rooms for the entire property.
+function usesCombinedLwsSheet(profile: Profile, year: number, month: number) {
+  return profile.hotel_code === "LWS" && year === 2026 && month === 12;
+}
+
+function lwsBookingSources(rooms: SourceRoom[]) {
+  return rooms.filter(({ name }) => !/^(?:(?:new|lws)\s+)?cottages?$/i.test(name.trim()));
+}
+
 function snapshotPayload(rows: SnapshotRow[], profile: Profile, year: number, month: number) {
+  const combinedLws = usesCombinedLwsSheet(profile, year, month);
   const sorted = [...rows].sort((a, b) => a.stay_date.localeCompare(b.stay_date));
   const sourceTotals = new Map<string, number>();
   const dailySources = sorted.map((row) => {
-    const rooms = Array.isArray(row.source_breakdown) ? row.source_breakdown : [];
+    const sources = Array.isArray(row.source_breakdown) ? row.source_breakdown : [];
+    const rooms = combinedLws ? lwsBookingSources(sources) : sources;
     for (const source of rooms)
       sourceTotals.set(source.name, (sourceTotals.get(source.name) ?? 0) + Number(source.rooms || 0));
     return { day: dayNumber(row.stay_date), rooms };
@@ -146,8 +157,13 @@ function snapshotPayload(rows: SnapshotRow[], profile: Profile, year: number, mo
     cacheState: fresh ? "fresh" : "stale",
     syncNeeded: !fresh,
     hotelName: profile.hotel_name,
-    totalRooms: Number(sorted[0]?.total_rooms || 0),
-    days: sorted.map((row) => ({ day: dayNumber(row.stay_date), occupied: Number(row.rooms_sold || 0) })),
+    totalRooms: combinedLws ? 44 : Number(sorted[0]?.total_rooms || 0),
+    days: sorted.map((row, index) => ({
+      day: dayNumber(row.stay_date),
+      occupied: combinedLws && dailySources[index].rooms.length
+        ? dailySources[index].rooms.reduce((total, room) => total + Number(room.rooms || 0), 0)
+        : Number(row.rooms_sold || 0),
+    })),
     sources: [...sourceTotals.entries()].map(([name, rooms]) => ({ name, rooms })),
     dailySources,
     sections,
@@ -208,6 +224,32 @@ async function readSheet(profile: Profile, year: number, month: number, timeout:
   if (totalRooms <= 0) throw new Error("Total Rooms is missing");
   if (Array.from({ length: days }, (_, index) => index + 1).some((day) => !byDay.has(day)))
     throw new Error("Sheet response is incomplete; last good data was preserved");
+  if (usesCombinedLwsSheet(profile, year, month)) {
+    const sourceTotals = new Map<string, SheetSource>();
+    const dailySources = sheet.days!.map(({ day }) => {
+      const rooms = lwsBookingSources(dailySourceRooms(sheet, day));
+      for (const room of rooms) {
+        const source = sourceTotals.get(room.name) ?? { name: room.name, rooms: 0, days: [] };
+        source.rooms = (source.rooms ?? 0) + room.rooms;
+        source.days!.push({ day, rooms: room.rooms });
+        sourceTotals.set(room.name, source);
+      }
+      return { day, rooms };
+    });
+    return {
+      ...sheet,
+      totalRooms: 44,
+      sections: [],
+      days: sheet.days!.map((day, index) => ({
+        ...day,
+        occupied: dailySources[index].rooms.length
+          ? dailySources[index].rooms.reduce((total, room) => total + room.rooms, 0)
+          : Number(day.occupied ?? day.roomsSold ?? 0),
+      })),
+      dailySources,
+      sources: [...sourceTotals.values()],
+    };
+  }
   return profile.hotel_code === "LWS" ? { ...sheet, sections: [] } : sheet;
 }
 
