@@ -98,7 +98,7 @@ function usesCombinedLwsSheet(profile: Profile, year: number, month: number) {
 }
 
 function lwsBookingSources(rooms: SourceRoom[]) {
-  return rooms.filter(({ name }) => !/^(?:(?:new|lws)\s+)?cottages?$/i.test(name.trim()));
+  return rooms.filter(({ name }) => !/^(?:main\s+(?:hotel|unit)|(?:(?:new|lws)\s+)?cottages?)$/i.test(name.trim()));
 }
 
 function snapshotPayload(rows: SnapshotRow[], profile: Profile, year: number, month: number) {
