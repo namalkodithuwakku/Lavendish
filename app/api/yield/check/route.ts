@@ -396,17 +396,35 @@ async function createAlert(
   return true;
 }
 
+function inventoryTrigger(previous: Snapshot, current: Snapshot) {
+  const before = previous.rooms_sold * 100;
+  const after = current.rooms_sold * 100;
+  const crossed = [25, 50, 75, 90].filter((level) =>
+    (before >= level * previous.total_rooms) !==
+    (after >= level * current.total_rooms),
+  );
+  if (crossed.includes(90)) return { threshold: 90, reason: "OCCUPANCY_THRESHOLD" };
+  if (previous.available_rooms > 1 && current.available_rooms === 1) {
+    return { threshold: null, reason: "ONE_ROOM_LEFT" };
+  }
+  const threshold = after * previous.total_rooms > before * current.total_rooms
+    ? crossed.at(-1)
+    : crossed[0];
+  return threshold === undefined ? null : { threshold, reason: "OCCUPANCY_THRESHOLD" };
+}
+
 async function createInventoryAlert(
   db: SupabaseClient,
   profile: Profile,
   previous: Snapshot,
   current: Snapshot,
+  trigger: NonNullable<ReturnType<typeof inventoryTrigger>>,
 ) {
   const record = {
     hotel_code: profile.hotel_code,
     stay_date: current.stay_date,
     alert_type: "OCCUPANCY",
-    threshold: current.threshold_level,
+    threshold: trigger.threshold,
     total_rooms: current.total_rooms,
     rooms_sold: current.rooms_sold,
     available_rooms: current.available_rooms,
@@ -425,6 +443,7 @@ async function createInventoryAlert(
       hotelName: profile.hotel_name,
       stayDate: current.stay_date,
       recommendation: "Review and adjust channel-manager inventory",
+      trigger: trigger.reason,
       previous,
       current,
     },
@@ -513,7 +532,7 @@ async function runEngine(hotelCode?: string) {
       );
 
       const totalRooms = Number(sheet.totalRooms || profile.total_rooms || 0);
-      if (totalRooms <= 0) throw new Error("Total Rooms is missing");
+      if (!Number.isSafeInteger(totalRooms) || totalRooms <= 0) throw new Error("Total Rooms is missing");
 
       const monthDates = (sheet.days ?? [])
         .map((day) => ({
@@ -522,7 +541,7 @@ async function runEngine(hotelCode?: string) {
             cursor.getMonth(),
             Number(day.day),
           ),
-          sold: Number(day.occupied ?? day.roomsSold ?? 0),
+          sold: Number(day.occupied ?? day.roomsSold ?? NaN),
         }))
         .filter((item) => item.date >= today && item.date <= end);
 
@@ -545,6 +564,10 @@ async function runEngine(hotelCode?: string) {
       );
 
       for (const item of monthDates) {
+        if (!Number.isSafeInteger(item.sold) || item.sold < 0) {
+          failures.push(`${profile.hotel_code} ${isoDate(item.date)}: invalid rooms sold`);
+          continue;
+        }
         const stayDate = isoDate(item.date);
         const rates = suggestedRates(
           (plans ?? []) as Plan[],
@@ -579,12 +602,15 @@ async function runEngine(hotelCode?: string) {
           const fullStateChanged =
             (previous.available_rooms <= 0) !== (current.available_rooms <= 0);
 
-          if (changed) {
-            if (fullStateChanged) {
-              if (await createAlert(db,profile,settings,previous,current))createdAlerts++;
-            } else {
-              if (categoryChanged&&await createAlert(db,profile,settings,previous,current))createdAlerts++;
-              if (await createInventoryAlert(db,profile,previous,current))createdAlerts++;
+          if (fullStateChanged) {
+            if (await createAlert(db, profile, settings, previous, current)) createdAlerts++;
+          } else {
+            if (changed && categoryChanged && await createAlert(db, profile, settings, previous, current)) {
+              createdAlerts++;
+            }
+            const trigger = current.available_rooms > 0 ? inventoryTrigger(previous, current) : null;
+            if (trigger && await createInventoryAlert(db, profile, previous, current, trigger)) {
+              createdAlerts++;
             }
           }
         }
